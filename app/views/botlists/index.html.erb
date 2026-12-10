@@ -2,13 +2,27 @@
 
 <h1>Botlists</h1>
 
-<div id="botlists">
-  <% @botlists.each do |botlist| %>
-    <%= render botlist %>
-    <p>
-      <%= link_to "Show this botlist", botlist %>
-    </p>
-  <% end %>
-</div>
+<%= link_to "New botlist", new_botlist_path, class: "btn btn-primary" %>
 
-<%= link_to "New botlist", new_botlist_path %>
+<div id="botlists">
+  <table>
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+        <th>Is Enabled</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      <% @botlists.each do |botlist| %>
+        <tr>
+          <td><%= botlist.name %></td>
+          <td><%= botlist.description %></td>
+          <td><%= botlist.is_enabled %></td>
+          <td><%= link_to "Show", botlist_path(botlist), class: "btn btn-sm" %></td>
+        </tr>
+      <% end %>
+    </tbody>
+  </table>
+</div>
