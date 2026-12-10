@@ -1,138 +1,58 @@
-# XBots INI Import Feature
+# Import an XBots INI file
 
-This feature allows you to import Unreal Tournament XBots configuration files (.ini) into the database.
+1. Open **XBots Configurations** and click **Import from INI file**. The form is also available at `/xbots_imports/new`.
+2. Enter a configuration name, choose the `.ini` file, and click **Import**. The current form requires a nonblank name in practice. Submitting the field empty fails validation even though the form advertises an automatic name. The service generates a timestamped name when it receives `nil`.
+3. Review the botlist and bot counts on the new configuration page. The bot count includes disabled slots and counts a reused bot once per slot. Check any import warnings before relying on the result.
 
-## Files Created
+## Input format
 
-### Controllers
-- `app/controllers/xbots_imports_controller.rb` - Handles file upload and import requests
-
-### Services
-- `app/services/xbots_import_service.rb` - Core logic for parsing INI files and creating database records
-
-### Views
-- `app/views/xbots_imports/new.html.erb` - File upload form
-
-### Models Updated
-- `app/models/botlist.rb` - Added `has_many :bots` relationship
-- `app/models/xbots_configuration.rb` - Added `has_many :botlists` relationship
-
-### Routes
-- Added `resources :xbots_imports, only: [:new, :create]`
-
-## How It Works
-
-### Import Process
-
-1. **Upload**: User uploads an INI file via the web interface at `/xbots_imports/new`
-2. **Parse**: The service parses the INI file and extracts all botlist sections
-3. **Create/Find**: For each bot, the service:
-   - Finds or creates the PlayerModel based on `ut_value`
-   - Finds or creates the PlayerModelSkin based on `ut_value`
-   - Finds or creates the PlayerModelSkinFace based on `ut_value`
-   - Finds or creates the VoicePack based on `ut_value`
-   - Finds or creates the CombatStyle based on `ut_value`
-   - Finds the Weapon (if specified)
-   - Creates or finds the Bot with all these associations
-4. **Link**: Creates the XbotsConfiguration and links all botlists to it
-
-### Data Mapping
-
-The service maps INI file data to database models as follows:
-
-| INI Field | Database Model/Field |
-|-----------|---------------------|
-| `BotClasses[i]` | PlayerModel.ut_value |
-| `BotSkins[i]` | PlayerModelSkin.ut_value |
-| `BotFaces[i]` | PlayerModelSkinFace.ut_value |
-| `VoiceType[i]` | VoicePack.ut_value |
-| `BotTeams[i]` | Colour.ut_value |
-| `CombatStyle[i]` | CombatStyle.ut_value |
-| `FavoriteWeapon[i]` | Weapon.ut_value |
-| `BotNames[i]` | Bot.name |
-| `slotUsed[i]` | BotlistBot.is_enabled |
-| `BotSkills[i]` | Bot.skill_adjust_ut |
-| `BotAccuracy[i]` | Bot.bot_accuracy_ut |
-| `Alertness[i]` | Bot.alertness_ut |
-| `Camping[i]` | Bot.camping_ut |
-| `StrafingAbility[i]` | Bot.strafing_ability_ut |
-| `BotJumpy[i]` | Bot.has_jumpy_behaviour |
-
-### Auto-Creation Logic
-
-When a PlayerModel, Skin, Face, or VoicePack doesn't exist:
-- The service creates it automatically with the `ut_value` from the INI file
-- A readable name is generated from the `ut_value`
-- The description is set to "Auto-imported from INI file"
-
-### Team Colours (BotTeams)
-
-The `BotTeams` field maps to team colours:
-- `255` = None (no team)
-- `0` = Red
-- `1` = Blue
-- `2` = Green
-- `3` = Gold
-
-These colours must already exist in the database (they are typically seeded).
-
-### Bot Slots and Enabled Status
-
-XBots supports up to 32 bot slots per botlist. The `slotUsed[i]` field determines whether a bot is enabled:
-- `slotUsed[i]=1` → Bot is **enabled** (`BotlistBot.is_enabled = true`)
-- `slotUsed[i]=0` → Bot is **disabled** (`BotlistBot.is_enabled = false`)
-
-All bot slots with defined bot names are imported, and their enabled status matches the `slotUsed` value from the INI file.
-
-### File Format
-
-The importer expects XBots INI files with sections like:
+Upload a botlist-only file with sections such as `[XBots.XBotsBotInfoL01]` or `[XBots9b.XBotsBotInfoL01]`. The parser creates a botlist from every section containing assignments, so unrelated sections in a full INI can become empty botlists. Uploads are read as UTF-8, with a Windows-1252 fallback for invalid UTF-8.
 
 ```ini
 [XBots.XBotsBotInfoL01]
+Difficulty=4
 slotUsed[0]=1
 BotNames[0]=Xan Kriegor
 BotClasses[0]=BotPack.TBossBot
 BotSkins[0]=BossSkins.Boss
 BotFaces[0]=BossSkins.Xan
 VoiceType[0]=Botpack.VoiceBotBoss
-BotSkills[0]=2.000000
-BotAccuracy[0]=1.000000
-...
-
-[XBots.XBotsBotInfoL02]
-...
+CombatStyle[0]=0.5
+BotTeams[0]=255
+BotSkills[0]=2.0
+BotAccuracy[0]=1.0
 ```
 
-Each file can contain multiple botlist sections.
+The importer considers slots 0 through 31 and skips blank names. A named slot can import even if it is disabled. A slot is enabled when `slotUsed[i]` converts to the integer `1`. Its original index becomes the position on the botlist.
 
-## Usage
+## What the importer saves
 
-1. Navigate to XBots Configurations index page
-2. Click "Import from INI file"
-3. (Optional) Enter a custom configuration name
-4. Select the INI file to upload
-5. Click "Import"
+Each upload creates one enabled, inactive XBots configuration and new botlists. The botlist name comes from the section's trailing list number, such as `Botlist 01` for `L01`, with the section order used as a fallback. The configuration's links to those botlists are enabled and record the sections' zero-based order. Each botlist itself is enabled when `Difficulty` has a value. The difficulty value is discarded.
 
-The system will:
-- Create a new XbotsConfiguration
-- Create all necessary botlists
-- Create or find all referenced models, skins, faces, voice packs
-- Create or find all bots
-- Link everything together
+| INI field | Import behavior |
+| --- | --- |
+| `BotNames[i]` | Looks up or creates a bot by name. |
+| `BotClasses[i]`, `BotSkins[i]`, `VoiceType[i]` | Required. Finds or creates records by their UT values. |
+| `BotFaces[i]` | Finds or creates a face by UT value. A blank face uses `<skin UT value>.Default`. |
+| `CombatStyle[i]` | Required. Finds or creates a combat style after rounding the value to the nearest 0.5. Newly created styles must be in the range −1 to 1 after rounding. |
+| `BotTeams[i]` | Looks up an existing colour by numeric UT value. The development seeds define `255` as None, `0` as Red, `1` as Blue, `2` as Green, and `3` as Gold. |
+| `FavoriteWeapon[i]` | Looks up an existing weapon by UT value. |
+| `BotSkills[i]`, `BotAccuracy[i]`, `Alertness[i]`, `Camping[i]`, `StrafingAbility[i]` | Saves values to the bot's decimal fields ending in `_ut`. The corresponding integer fields are set to zero on creation. |
+| `BotJumpy[i]` | Enables jumpy behavior when the value converts to the integer `1`. |
 
-## Testing
+A missing colour or weapon match leaves that association unset. Model, skin, face, and voice lookups use the supplied UT value, including its casing. Skin and face lookups are global, so a matching value can reuse a record associated with a different model or skin.
 
-Test files are available in:
-- `test/fixtures/files/BotList_Single.ini`
-- `test/fixtures/files/XBotsLists_1-2.ini`
-- `test/fixtures/files/XBotsLists_3-4.ini`
-- `test/fixtures/files/XBotsLists.ini`
+**Reused names keep their existing settings.** If the same name appears again with different settings, the first saved bot record is reused. This also applies to bots already in the database before the import. Re-uploading creates another configuration and set of botlists while reusing matching bots. For a first check, use a development database where these side effects are acceptable.
 
-## Error Handling
+## Errors and example files
 
-- The import is wrapped in a database transaction
-- If any critical error occurs, the entire import is rolled back
-- Non-critical errors (e.g., individual bot creation failures) are logged but don't stop the import
-- All errors are displayed to the user after import completes
+The configuration, botlists, and slots are processed in one database transaction. An exception that escapes the transaction rolls back its writes. The service catches individual slot errors and usually continues, so a successful upload can have missing slots and can retain lookup records created for a failed slot. A PostgreSQL statement error can leave the transaction unusable. See [Troubleshooting XBots Import Errors](TROUBLESHOOTING_IMPORT.md) for the UI and log details.
 
+Start with [BotList_Single.ini](test/fixtures/files/BotList_Single.ini). The counts below describe the parsed input before database lookups or validation.
+
+| Fixture | Botlist sections | Named slots | Enabled named slots |
+| --- | ---: | ---: | ---: |
+| [BotList_Single.ini](test/fixtures/files/BotList_Single.ini) | 1 | 32 | 32 |
+| [XBotsLists_1-2.ini](test/fixtures/files/XBotsLists_1-2.ini) | 8 | 256 | 144 |
+| [XBotsLists_3-4.ini](test/fixtures/files/XBotsLists_3-4.ini) | 5 | 160 | 135 |
+| [XBotsLists.ini](test/fixtures/files/XBotsLists.ini) | 5 | 160 | 135 |
